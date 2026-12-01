@@ -235,7 +235,7 @@ impl App for Musicas {
             }
         }
         let estado = self.estado.lock().unwrap().clone();
-        if estado.terminou && estado.tocando == false && estado.erro.is_none() && self.atual.is_some() {
+        if estado.terminou && !estado.tocando && estado.erro.is_none() && self.atual.is_some() {
             self.estado.lock().unwrap().terminou = false;
             self.proxima(false);
         } else if estado.terminou && estado.erro.is_some() {

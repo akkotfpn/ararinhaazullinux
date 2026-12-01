@@ -97,6 +97,10 @@ EOF
 ''',
   '''
 systemctl enable systemd-networkd systemd-resolved
+# O "esperar a rede" vem junto com o networkd e pode segurar o boot até 2
+# minutos sem cabo/Wi-Fi se algo pedir network-online.target. Num desktop a
+# rede chega depois e os apps se viram: desligado.
+systemctl disable systemd-networkd-wait-online.service 2>/dev/null || true
 ''',
   '''
 ln -sfv ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf

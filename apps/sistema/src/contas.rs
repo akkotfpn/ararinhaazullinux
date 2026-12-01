@@ -55,7 +55,7 @@ pub(crate) fn rodar_fora_saida(args: &[&str]) -> String {
 }
 
 pub(crate) fn de_hex(s: &str) -> Option<String> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     let b: Option<Vec<u8>> = (0..s.len() / 2).map(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).ok()).collect();

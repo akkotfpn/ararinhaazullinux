@@ -310,7 +310,7 @@ impl Ninho {
         let o = self.cartao_origem(tela);
         let (cx, cy) = (x - o.x as f32, y - o.y as f32);
         let (campos, botao) = self.campos_y();
-        let dentro_x = cx >= CAMPO_X && cx < CAMPO_X + CAMPO_L;
+        let dentro_x = (CAMPO_X..CAMPO_X + CAMPO_L).contains(&cx);
         for (i, fy) in campos.iter().enumerate() {
             if dentro_x && cy >= *fy && cy < fy + CAMPO_A {
                 return Some(Alvo::Campo(i));

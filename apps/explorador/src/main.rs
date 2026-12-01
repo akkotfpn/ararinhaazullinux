@@ -1253,21 +1253,6 @@ impl Explorador {
     }
 
     /// Nome que ainda não existe na pasta: "Nova pasta", "Nova pasta (2)"...
-    fn nome_livre(dir: &Path, base: &str, sufixo: &str) -> PathBuf {
-        let (raiz, ext) = match base.rsplit_once('.') {
-            Some((r, e)) if !r.is_empty() && !base.ends_with('.') => (r.to_string(), format!(".{e}")),
-            _ => (base.to_string(), String::new()),
-        };
-        let mut p = dir.join(base);
-        let mut n = 1;
-        while p.exists() {
-            n += 1;
-            let extra = if n == 2 && !sufixo.is_empty() { sufixo.to_string() } else { format!("{sufixo} ({n})") };
-            p = dir.join(format!("{raiz}{extra}{ext}"));
-        }
-        p
-    }
-
     fn itens_menu(&self, alvo: Option<usize>) -> Vec<(&'static str, Acao, bool)> {
         let na_pasta = self.pasta_atual().is_some();
         let lixeira = self.na_lixeira();
@@ -1457,7 +1442,7 @@ impl Explorador {
                             let pai = orig.parent().map(Path::to_path_buf).unwrap_or_else(|| self.casa.clone());
                             let _ = fs::create_dir_all(&pai);
                             let nome = orig.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or(e.nome.clone());
-                            let destino = Self::nome_livre(&pai, &nome, "");
+                            let destino = copia::nome_livre(&pai, &nome, "");
                             let ok = fs::rename(&e.caminho, &destino).is_ok()
                                 || Command::new("mv").arg("--").arg(&e.caminho).arg(&destino).status().map(|s| s.success()).unwrap_or(false);
                             if ok {
@@ -1489,7 +1474,7 @@ impl Explorador {
             }
             Acao::NovaPasta => {
                 if let Some(dir) = self.pasta_atual() {
-                    let p = Self::nome_livre(&dir, "Nova pasta", "");
+                    let p = copia::nome_livre(&dir, "Nova pasta", "");
                     match fs::create_dir(&p) {
                         Ok(()) => {
                             self.recarregar();
@@ -1505,7 +1490,7 @@ impl Explorador {
             }
             Acao::NovoTexto => {
                 if let Some(dir) = self.pasta_atual() {
-                    let p = Self::nome_livre(&dir, "Novo documento de texto.txt", "");
+                    let p = copia::nome_livre(&dir, "Novo documento de texto.txt", "");
                     match fs::write(&p, "") {
                         Ok(()) => {
                             self.recarregar();
@@ -1602,12 +1587,12 @@ impl Explorador {
         }
         let _ = fs::create_dir_all(&arquivos);
         let _ = fs::create_dir_all(lixeira.join("info"));
-        let destino = Self::nome_livre(&arquivos, &e.nome, "");
+        let destino = copia::nome_livre(&arquivos, &e.nome, "");
         let nome_lixeira = destino.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let agora = SystemTime::now();
         let data = data_legivel(agora); // dd/mm/aaaa hh:mm
         let iso = {
-            let p: Vec<&str> = data.split(|c| c == '/' || c == ' ' || c == ':').collect();
+            let p: Vec<&str> = data.split(['/', ' ', ':']).collect();
             if p.len() == 5 { format!("{}-{}-{}T{}:{}:00", p[2], p[1], p[0], p[3], p[4]) } else { String::new() }
         };
         let info = format!("[Trash Info]\nPath={}\nDeletionDate={iso}\n", e.caminho.display());

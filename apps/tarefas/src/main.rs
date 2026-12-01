@@ -352,7 +352,7 @@ impl Tarefas {
             Ordem::Cpu => self
                 .processos
                 .sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.memoria_kb.cmp(&a.memoria_kb))),
-            Ordem::Memoria => self.processos.sort_by(|a, b| b.memoria_kb.cmp(&a.memoria_kb)),
+            Ordem::Memoria => self.processos.sort_by_key(|p| std::cmp::Reverse(p.memoria_kb)),
         }
     }
 
@@ -441,7 +441,7 @@ impl Tarefas {
                 (raiz, nome, app, membros)
             })
             .collect();
-        v.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        v.sort_by_cached_key(|a| a.1.to_lowercase());
         v
     }
 
@@ -468,14 +468,14 @@ impl Tarefas {
                     Linha { nome: p.nome.clone(), pid: p.pid, n: 1, cpu: p.cpu, mem: p.memoria_kb, recuo: 28.0, grupo: false, titulo: false }
                 })
                 .collect();
-            ms.sort_by(|a, b| b.mem.cmp(&a.mem));
+            ms.sort_by_key(|m| std::cmp::Reverse(m.mem));
             membros_de.insert(raiz, ms);
         }
         match self.ordem {
             Ordem::Nome => grupos.sort_by_key(|g| g.nome.to_lowercase()),
             Ordem::Pid => grupos.sort_by_key(|g| g.pid),
             Ordem::Cpu => grupos.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.mem.cmp(&a.mem))),
-            Ordem::Memoria => grupos.sort_by(|a, b| b.mem.cmp(&a.mem)),
+            Ordem::Memoria => grupos.sort_by_key(|g| std::cmp::Reverse(g.mem)),
         }
         let mut saida = Vec::new();
         for (titulo, quer_app) in [("Aplicativos", true), ("Processos em segundo plano", false)] {

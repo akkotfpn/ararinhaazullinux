@@ -17,7 +17,7 @@ use smithay::{
         },
         ImportMem, Renderer,
     },
-    desktop::{space::SpaceElement, Space},
+    desktop::Space,
     output::Output,
     utils::{IsAlive, Logical, Point, Rectangle, Size},
     wayland::{compositor, shell::xdg::XdgToplevelSurfaceData},
@@ -1521,7 +1521,7 @@ impl Painel {
                         return Some(opcoes_energia().get(i).map(|o| o.0).unwrap_or(Alvo::Menu));
                     }
                 }
-                if my >= MENU_A - RODAPE_A + 12 && my < MENU_A - 12 {
+                if (MENU_A - RODAPE_A + 12..MENU_A - 12).contains(&my) {
                     // Botões do rodapé, da direita para a esquerda.
                     let botoes = [Alvo::Energia, Alvo::Bloquear];
                     let dx = MENU_L - 12 - mx;
@@ -1531,12 +1531,12 @@ impl Painel {
                             return Some(botoes[i]);
                         }
                     }
-                    if mx >= 12 && mx < MENU_L - 12 - 2 * (ENERGIA_L + 4) {
+                    if (12..MENU_L - 12 - 2 * (ENERGIA_L + 4)).contains(&mx) {
                         return Some(Alvo::Usuario);
                     }
                     return Some(Alvo::Menu);
                 }
-                if my >= APPS_Y && my < MENU_A - RODAPE_A && mx >= 8 && mx < MENU_L - 8 {
+                if (APPS_Y..MENU_A - RODAPE_A).contains(&my) && (8..MENU_L - 8).contains(&mx) {
                     let i = ((my - APPS_Y) / APP_A) as usize;
                     let n = self.apps_visiveis().len().saturating_sub(self.menu_rolagem).min(Self::max_apps());
                     if i < n {

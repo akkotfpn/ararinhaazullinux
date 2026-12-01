@@ -111,7 +111,7 @@ pub fn cpu() -> Cpu {
         .lines()
         .find(|l| l.starts_with("cache size"))
         .and_then(|l| l.split_once(':'))
-        .map(|(_, v)| v.trim().replace("KB", "KB").to_string())
+        .map(|(_, v)| v.trim().to_string())
         .unwrap_or_default();
     let virtualizacao = info.contains(" vmx") || info.contains(" svm");
     Cpu { modelo: modelo_cpu(), nucleos, threads, ghz_max, cache, virtualizacao }

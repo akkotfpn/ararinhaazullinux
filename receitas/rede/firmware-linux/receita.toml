@@ -44,6 +44,13 @@ done
 for f in iwlwifi-*; do
   [ -e "$f" ] && cp -a "$f" "$d/"
 done
+# Fora o que só serve para roteadores e placas ARM (o Ararinha é para PC):
+# Wi-Fi de pontos de acesso Qualcomm (IPQ/QCN) e chips de celular/Chromebook
+# ARM (WCN3990/WCN6750), SoCs de roteador e de Chromebook ARM da MediaTek.
+rm -rf $d/ath10k/QCA4019 $d/ath10k/QCA9984 $d/ath10k/QCA99X0 $d/ath10k/QCA9888 $d/ath10k/WCN3990 \
+       $d/ath11k/IPQ* $d/ath11k/QCN* $d/ath11k/WCN6750 \
+       $d/ath12k/IPQ* $d/ath12k/QCN* \
+       $d/mediatek/mt81* $d/mediatek/mt7622* $d/mediatek/mt798* $d/mediatek/sof* $d/mediatek/mt8*
 # Os atalhos (Link:) do WHENCE das pastas copiadas.
 grep -E '^Link: ' WHENCE | while read -r _ de _ para; do
   case "$de" in
@@ -60,6 +67,10 @@ find $d -type l | while read -r l; do
   case "$alvo" in *.zst) continue ;; esac
   [ -e "$(dirname "$l")/$alvo.zst" ] && { ln -sfn "$alvo.zst" "$l.zst"; rm -f "$l"; }
 done
+# Atalhos que ficaram apontando para o que saiu.
+find $d -xtype l -delete
 du -sh $d
+# Onde está o peso (para enxugar mais na próxima vez).
+du -sh $d/* $d/intel/* 2>/dev/null | sort -h | tail -20
 ''',
 ]

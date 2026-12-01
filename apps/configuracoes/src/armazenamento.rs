@@ -74,7 +74,7 @@ fn medir() -> Partes {
     v.push(("Lixeira".into(), tamanho(&h.join(".local/share/Trash"))));
     v.push(("Apps (Flatpak)".into(), tamanho(Path::new("/var/lib/flatpak")) + tamanho(&h.join(".local/share/flatpak"))));
     v.push(("Dados e cache dos apps".into(), tamanho(&h.join(".var/app")) + tamanho(&h.join(".cache"))));
-    v.sort_by(|a, b| b.1.cmp(&a.1));
+    v.sort_by_key(|a| std::cmp::Reverse(a.1));
     v
 }
 

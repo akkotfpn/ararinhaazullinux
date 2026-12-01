@@ -56,7 +56,7 @@ impl Estado<'_> {
         self.feito += n;
         if self.ultimo.elapsed() >= Duration::from_millis(300) {
             self.ultimo = Instant::now();
-            let pct = if self.total > 0 { (self.feito * 100 / self.total).min(100) } else { 0 };
+            let pct = (self.feito * 100).checked_div(self.total).unwrap_or(0).min(100);
             progresso(self.tx, format!("{} ({pct}%)", self.rotulo));
         }
     }

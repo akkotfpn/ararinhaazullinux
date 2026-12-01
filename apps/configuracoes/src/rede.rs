@@ -535,7 +535,7 @@ impl PaginaRede {
             None if atual.is_empty() => "DNS: …".to_string(),
             None => "DNS: automático (do roteador)".to_string(),
         };
-        let (bx, by, bl) = (x0 + l - 32.0 - 150.0, 40.0, 150.0);
+        let (bx, by) = (x0 + l - 32.0 - 150.0, 40.0);
         let lr = desenho::medir(12.0, &resumo);
         ui.tela.texto(bx - lr - 12.0, by + 20.0, 12.0, tema::TEXTO_SECUNDARIO(), &resumo);
         let aberto = self.dns.is_some();

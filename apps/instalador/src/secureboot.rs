@@ -185,6 +185,7 @@ fn gravar_var(nome: &str, guid_var: &str, attr: u32, carga: &[u8]) -> Result<(),
     let mut f = fs::OpenOptions::new()
         .write(true)
         .create(true)
+        .truncate(false)
         .open(&caminho)
         .map_err(|e| format!("{nome}: {e}"))?;
     // O efivarfs exige a variável inteira numa única escrita.

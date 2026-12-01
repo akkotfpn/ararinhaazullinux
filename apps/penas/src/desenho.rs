@@ -17,9 +17,8 @@ impl Cor {
     }
 }
 
-/// Cores do tema Spix (`arte/temas/spix.toml`).
 pub mod tema {
-    //! Cores do tema. Claro ou escuro conforme `tema = claro | escuro` em
+    //! Cores do tema Spix (`arte/temas/spix.toml`). Claro ou escuro conforme `tema = claro | escuro` em
     //! ~/.config/plumagem/plumagem.conf (a Penas relê quando o arquivo muda).
     use super::Cor;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -119,9 +118,9 @@ impl Tela {
     pub fn limpar(&mut self, cor: Cor) {
         let a = cor.3 as f32 / 255.0;
         let p = [
-            (cor.0 as f32 * a) as u8,
-            (cor.1 as f32 * a) as u8,
             (cor.2 as f32 * a) as u8,
+            (cor.1 as f32 * a) as u8,
+            (cor.0 as f32 * a) as u8,
             cor.3,
         ];
         for px in self.px.chunks_exact_mut(4) {
@@ -129,14 +128,11 @@ impl Tela {
         }
     }
 
-    /// Copia para um buffer wl_shm ARGB8888 (bytes B, G, R, A).
+    /// Copia para um buffer wl_shm ARGB8888 (bytes B, G, R, A): os pixels
+    /// já estão nessa ordem, é uma cópia direta.
     pub fn copiar_para_argb(&self, destino: &mut [u8]) {
-        for (d, o) in destino.chunks_exact_mut(4).zip(self.px.chunks_exact(4)) {
-            d[0] = o[2];
-            d[1] = o[1];
-            d[2] = o[0];
-            d[3] = o[3];
-        }
+        let n = destino.len().min(self.px.len());
+        destino[..n].copy_from_slice(&self.px[..n]);
     }
 
     pub fn nova(largura: i32, altura: i32) -> Tela {
@@ -157,6 +153,28 @@ impl Tela {
         self.altura as f32 / self.z
     }
 
+    /// Preenche os pixels [s0, s1) da linha `py` com cobertura total.
+    fn cheio(&mut self, py: i32, s0: i32, s1: i32, cor: Cor) {
+        let i0 = ((py * self.largura + s0) * 4) as usize;
+        let i1 = ((py * self.largura + s1) * 4) as usize;
+        let linha = &mut self.px[i0..i1];
+        if cor.3 == 255 {
+            let p = [cor.2, cor.1, cor.0, 255];
+            for q in linha.chunks_exact_mut(4) {
+                q.copy_from_slice(&p);
+            }
+        } else if cor.3 > 0 {
+            let a = cor.3 as u32;
+            let inv = 255 - a;
+            let c = [cor.2 as u32 * a, cor.1 as u32 * a, cor.0 as u32 * a, 255 * a];
+            for q in linha.chunks_exact_mut(4) {
+                for k in 0..4 {
+                    q[k] = ((c[k] + q[k] as u32 * inv + 127) / 255) as u8;
+                }
+            }
+        }
+    }
+
     /// Mistura um pixel com cobertura `cob` (0.0–1.0).
     #[inline]
     fn misturar(&mut self, x: i32, y: i32, cor: Cor, cob: f32) {
@@ -170,9 +188,11 @@ impl Tela {
         let i = ((y * self.largura + x) * 4) as usize;
         let inv = 1.0 - a;
         let p = &mut self.px[i..i + 4];
-        p[0] = (cor.0 as f32 * a + p[0] as f32 * inv).round() as u8;
+        // Guardado como B, G, R, A (o formato do wl_shm): a janela vai
+        // para o compositor sem trocar os canais.
+        p[0] = (cor.2 as f32 * a + p[0] as f32 * inv).round() as u8;
         p[1] = (cor.1 as f32 * a + p[1] as f32 * inv).round() as u8;
-        p[2] = (cor.2 as f32 * a + p[2] as f32 * inv).round() as u8;
+        p[2] = (cor.0 as f32 * a + p[2] as f32 * inv).round() as u8;
         p[3] = (255.0 * a + p[3] as f32 * inv).round() as u8;
     }
 
@@ -191,8 +211,24 @@ impl Tela {
         let (x1, y1) = ((x + l).ceil() as i32, (y + a).ceil() as i32);
         let (cx, cy) = (x + l / 2.0, y + a / 2.0);
         let (hx, hy) = (l / 2.0 - r, a / 2.0 - r);
+        let (lx0, lx1) = (x0.max(0), x1.min(self.largura));
         for py in y0.max(0)..y1.min(self.altura) {
-            for px in x0.max(0)..x1.min(self.largura) {
+            // Miolo da linha: cobertura total, preenchido de uma vez (sem a
+            // distância com raiz quadrada por pixel). Só as bordas e os
+            // cantos passam pela conta suavizada.
+            let pyf = py as f32;
+            let (s0, s1) = if !(pyf >= y && pyf + 1.0 <= y + a) {
+                (lx1, lx1)
+            } else if pyf >= y + r && pyf + 1.0 <= y + a - r {
+                ((x.ceil() as i32).max(lx0), ((x + l).floor() as i32).min(lx1))
+            } else {
+                (((x + r).ceil() as i32).max(lx0), ((x + l - r).floor() as i32).min(lx1))
+            };
+            let (s0, s1) = if s1 > s0 { (s0, s1) } else { (lx1, lx1) };
+            if s1 > s0 {
+                self.cheio(py, s0, s1, cor);
+            }
+            for px in (lx0..s0).chain(s1..lx1) {
                 // Distância com sinal até um retângulo arredondado.
                 let qx = ((px as f32 + 0.5 - cx).abs() - hx).max(0.0);
                 let qy = ((py as f32 + 0.5 - cy).abs() - hy).max(0.0);
@@ -384,7 +420,7 @@ impl Tela {
         }
     }
 
-    /// Pixels crus (RGBA pré-multiplicado).
+    /// Pixels crus (BGRA pré-multiplicado, a ordem do wl_shm ARGB8888).
     pub fn pixels(&self) -> &[u8] {
         &self.px
     }

@@ -114,7 +114,7 @@ fn sem_escapes(s: &str) -> String {
         if c == '\u{1b}' {
             if it.peek() == Some(&'[') {
                 it.next();
-                while let Some(d) = it.next() {
+                for d in it.by_ref() {
                     if d.is_ascii_alphabetic() {
                         break;
                     }
@@ -171,7 +171,7 @@ fn flatpak_com_progresso(args: &[&str], prog: &Arc<Mutex<Progresso>>) -> Result<
                 let pct = limpa
                     .split_whitespace()
                     .filter_map(|t| t.strip_suffix('%').and_then(|n| n.parse::<f32>().ok()))
-                    .last();
+                    .next_back();
                 let mut p = prog.lock().unwrap();
                 if let Some(v) = pct {
                     p.pct = Some(v.clamp(0.0, 100.0));

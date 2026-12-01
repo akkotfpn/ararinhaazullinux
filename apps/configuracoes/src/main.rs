@@ -308,7 +308,7 @@ impl Configuracoes {
 
     fn personalizacao(&mut self, ui: &mut Ui, x0: f32, l: f32) {
         // Conteúdo maior que a janela: rola com a roda do mouse.
-        let altura_total = 640.0 + ((self.papeis.len() + 2) / 3) as f32 * 140.0 + 100.0;
+        let altura_total = 640.0 + self.papeis.len().div_ceil(3) as f32 * 140.0 + 100.0;
         self.rolagem = (self.rolagem + ui.rolagem).clamp(0.0, (altura_total - ui.altura()).max(0.0));
         let oy = -self.rolagem;
 
