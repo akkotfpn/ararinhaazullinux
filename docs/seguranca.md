@@ -218,6 +218,20 @@ rodada (11/11):
 - Crates sem manutenção, sem falha conhecida: `ttf-parser`, `paste`,
   `cgmath`, `zbus_names`, `zvariant`.
 
+Revisão de 30/11 (otimização pós-Fase 2): o quadro é o mesmo, sem falha
+nova. Os avisos simples do clippy foram resolvidos; os que sobram são de
+estilo (funções com muitos argumentos, tipos longos).
+
+- Único programa com setuid: `ararinha-unidade` (montar unidade de rede
+  SMB precisa de CAP_SYS_ADMIN). Ele é pequeno, valida letra, servidor e
+  pasta, monta sempre em /run/media/<usuário> com nosuid/nodev e recebe a
+  senha pela entrada padrão. Passar para o `ararinha-sistema` exigiria dar
+  CAP_SYS_ADMIN ao serviço inteiro, o que é pior.
+- Compartilhar a tela: nenhum app recebe a imagem sem a pessoa clicar em
+  "Tela inteira" ou "Uma janela…"; o ajudante `ararinha-tela-pw` roda como
+  o usuário, e o aviso "Sua tela está sendo compartilhada" aparece ao
+  começar.
+
 ## A seguir
 
 - Atualizações automáticas dos apps do Flathub.

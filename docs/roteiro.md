@@ -134,15 +134,26 @@ Imagem: ~630 MB (qcow2). Boot até a tela de entrada: ~3,4 s.
 - [em teste] Bluetooth: BlueZ, áudio Bluetooth no PipeWire, firmware e kernel; Configurações › Bluetooth e dispositivos
 - [em teste] Áreas de trabalho virtuais e Visão de Tarefas (Win+Tab, Win+Ctrl+D/setas/F4, botão na barra)
 - [em teste] Área de trabalho: ícones em qualquer lugar, soltar em pasta/Lixeira, renomear, Delete/Enter/Ctrl+C/X/V
-- [a fazer] Primeira versão publicada nas Releases do GitHub ("Fase 2")
+- [em andamento] Primeira versão publicada nas Releases do GitHub ("Fase 2"): workflow manual "Publicar versão" e notas em docs/versoes/fase-2.md
 - [a fazer] Impressoras (CUPS; impressoras de rede IPP primeiro)
 - [feito] Bluetooth, áreas virtuais e área de trabalho livre confirmados no teste
 - [em teste] Compartilhar a tela (OBS/Discord/navegador): portal ScreenCast, pergunta "Compartilhar a tela?" e o ajudante ararinha-tela-pw no PipeWire
 - [em teste] Ferramenta de Captura (como a do Windows 11): retângulo/janela/tela, atraso, caneta, marca-texto, borracha, recortar, copiar, salvar
 - [em teste] Win+Shift+S e Print Screen copiam a imagem; a notificação abre na Ferramenta de Captura
 - [em teste] Explorador e "Salvar como" não travam com unidade de rede lenta
-- [a fazer] Compartilhar só uma janela (hoje é a tela inteira); gravar vídeo na Ferramenta de Captura
+- [feito] Compartilhar a tela e Ferramenta de Captura confirmados no teste
+- [em teste] Compartilhar só uma janela ("Uma janela…" e um clique nela)
+- [em teste] Teclados Bluetooth que pedem código (o código aparece nas Configurações)
+- [a fazer] Gravar vídeo na Ferramenta de Captura (precisa de um codificador: libvpx/WebM, ~3 MB)
 - [a fazer] Atualizações do sistema com volta atrás (Muda, Fase 5; slots usr-A/usr-B)
+
+### Otimização (30/11)
+- [feito] Desenho de retângulos 23x mais rápido na Penas e na Plumagem (63 ms → 2,7 ms numa janela de 1250x850, pixels idênticos)
+- [feito] Penas guarda pixels em BGRA: a janela vai ao compositor com memcpy
+- [feito] Avisos simples do clippy resolvidos; nome_livre único no Explorador
+- [em teste] Firmware sem o de roteadores e placas ARM; registro mostra o peso de cada pasta
+- [em teste] systemd-networkd-wait-online desligado (não segura o boot sem rede)
+- [a fazer] Medir o boot (systemd-analyze blame) na imagem nova e cortar o que atrasa
 
 ### Qualidade
 - [a fazer] Medir o consumo da Plumagem parada
