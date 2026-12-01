@@ -34,6 +34,8 @@ enum Resposta {
     /// Fim da procura: os dispositivos achados (ainda não pareados).
     Achados(Vec<Disp>),
     Feito(Result<String, String>),
+    /// Código do pareamento para mostrar (teclado: digitar; celular: conferir).
+    Codigo(String, bool),
 }
 
 #[derive(Default)]
@@ -45,6 +47,112 @@ pub struct PaginaBluetooth {
     rx: Option<Receiver<Resposta>>,
     lido_em: Option<Instant>,
     pub aviso: Option<String>,
+    /// Código mostrado durante o pareamento e se é para digitar no teclado.
+    codigo: Option<(String, bool)>,
+}
+
+/// Tira as cores e marcas do readline da saída do bluetoothctl.
+fn sem_cores(t: &str) -> String {
+    let mut s = String::with_capacity(t.len());
+    let mut it = t.chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\x1b' => {
+                if it.peek() == Some(&'[') {
+                    it.next();
+                    for d in it.by_ref() {
+                        if d.is_ascii_alphabetic() {
+                            break;
+                        }
+                    }
+                }
+            }
+            '\x01' | '\x02' | '\r' => {}
+            _ => s.push(c),
+        }
+    }
+    s
+}
+
+/// Os 6 dígitos depois de `marca` no texto.
+fn digitos_depois(t: &str, marca: &str) -> Option<String> {
+    let resto = &t[t.find(marca)? + marca.len()..];
+    let d: String = resto.chars().skip_while(|c| !c.is_ascii_digit()).take_while(|c| c.is_ascii_digit()).collect();
+    (!d.is_empty()).then_some(d)
+}
+
+/// Pareia conversando com o bluetoothctl (agente KeyboardDisplay): mostra
+/// o código para teclados e confirma o de celulares e fones. Os pedidos do
+/// agente chegam sem quebra de linha, por isso lê pedaços crus.
+fn parear(mac: &str, tx: &std::sync::mpsc::Sender<Resposta>) -> Result<(), String> {
+    use std::io::{Read, Write};
+    use std::process::Stdio;
+    let mut filho = Command::new("bluetoothctl")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("bluetoothctl: {e}"))?;
+    let mut entrada = filho.stdin.take().ok_or("sem entrada")?;
+    let mut saida = filho.stdout.take().ok_or("sem saída")?;
+    let (ptx, prx) = channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut b = [0u8; 4096];
+        while let Ok(n) = saida.read(&mut b) {
+            if n == 0 || ptx.send(b[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let _ = writeln!(entrada, "agent KeyboardDisplay");
+    let _ = writeln!(entrada, "default-agent");
+    let _ = writeln!(entrada, "pair {mac}");
+    let fim = Instant::now() + Duration::from_secs(60);
+    let mut buf = String::new();
+    let r = loop {
+        let resta = fim.saturating_duration_since(Instant::now());
+        if resta.is_zero() {
+            break Err("o dispositivo não respondeu (está ligado e em modo de pareamento?)".to_string());
+        }
+        match prx.recv_timeout(resta) {
+            Ok(pedaco) => buf.push_str(&sem_cores(&String::from_utf8_lossy(&pedaco))),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => break Err("o bluetoothctl fechou".to_string()),
+        }
+        if buf.contains("Pairing successful") || buf.contains("AlreadyExists") {
+            break Ok(());
+        }
+        if let Some(i) = buf.find("Failed to pair") {
+            break Err(traduzir(buf[i..].lines().next().unwrap_or("")));
+        }
+        // Teclado: a pessoa digita o código no teclado Bluetooth.
+        if let Some(cod) = digitos_depois(&buf, "Passkey:") {
+            let _ = tx.send(Resposta::Codigo(cod, true));
+            buf.clear();
+        } else if let Some(cod) = digitos_depois(&buf, "Confirm passkey") {
+            // Celular/fone: mostra o código e confirma (a pessoa confere
+            // que é o mesmo do outro aparelho).
+            let _ = tx.send(Resposta::Codigo(cod, false));
+            let _ = writeln!(entrada, "yes");
+            buf.clear();
+        } else if buf.contains("Enter PIN code") || buf.contains("Enter passkey") {
+            // Teclado antigo (PIN): escolhemos um e a pessoa digita nele.
+            let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+            let pin = format!("{:06}", n % 1_000_000);
+            let _ = tx.send(Resposta::Codigo(pin.clone(), true));
+            let _ = writeln!(entrada, "{pin}");
+            buf.clear();
+        } else if buf.contains("Authorize service") || buf.contains("Request confirmation") || buf.contains("Accept pairing") {
+            let _ = writeln!(entrada, "yes");
+            buf.clear();
+        }
+    };
+    let _ = writeln!(entrada, "quit");
+    drop(entrada);
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = filho.kill();
+    let _ = filho.wait();
+    r
 }
 
 fn bt(args: &[&str]) -> Result<String, String> {
@@ -214,8 +322,10 @@ impl PaginaBluetooth {
                         self.achados = v;
                         self.ocupado = None;
                     }
+                    Ok(Resposta::Codigo(cod, digitar)) => self.codigo = Some((cod, digitar)),
                     Ok(Resposta::Feito(r)) => {
                         self.ocupado = None;
+                        self.codigo = None;
                         match r {
                             Ok(m) => {
                                 if !m.is_empty() {
@@ -307,6 +417,19 @@ impl PaginaBluetooth {
         }
         y += 56.0;
 
+        // Código do pareamento em destaque.
+        if let Some((cod, digitar)) = self.codigo.clone() {
+            ui.tela.retangulo(x, y, w, 78.0, 10.0, tema::DESTAQUE_SUAVE());
+            let msg = if digitar {
+                "Digite este código no teclado Bluetooth e aperte Enter:"
+            } else {
+                "Confira se este código aparece no outro aparelho e aceite lá:"
+            };
+            ui.tela.texto(x + 16.0, y + 26.0, 13.0, tema::TEXTO(), msg);
+            let espacado: String = cod.chars().map(|c| format!("{c} ")).collect();
+            ui.tela.texto(x + 16.0, y + 62.0, 26.0, tema::DESTAQUE(), espacado.trim_end());
+            y += 92.0;
+        }
         if self.procurando || !self.achados.is_empty() {
             ui.tela.texto(x, y, 15.0, tema::TEXTO(), "Encontrados");
             ui.tela.texto(x, y + 20.0, 12.5, tema::TEXTO_SECUNDARIO(), "Ponha o dispositivo em modo de pareamento (o botão do Bluetooth apertado até piscar).");
@@ -323,13 +446,17 @@ impl PaginaBluetooth {
                 if c::botao_direita(ui, x + w - 12.0, y + 10.0, "Parear", c::Estilo::Principal, livre) {
                     let (mac, nome) = (d.mac.clone(), d.nome.clone());
                     self.achados.retain(|a| a.mac != mac);
-                    self.rodar(&format!("Pareando com {nome}…"), move || {
-                        let r = bt(&["--agent", "NoInputNoOutput", "--timeout", "25", "pair", &mac])
+                    let (tx, rx) = channel();
+                    std::thread::spawn(move || {
+                        let r = parear(&mac, &tx)
                             .and_then(|_| bt(&["trust", &mac]))
                             .and_then(|_| bt(&["--timeout", "15", "connect", &mac]))
                             .map(|_| format!("{nome} pareado e conectado."));
-                        Resposta::Feito(r)
+                        let _ = tx.send(Resposta::Feito(r));
+                        let _ = tx.send(Resposta::Estado(ler_estado()));
                     });
+                    self.ocupado = Some(format!("Pareando com {}…", d.nome));
+                    self.rx = Some(rx);
                 }
                 y += 64.0;
             }

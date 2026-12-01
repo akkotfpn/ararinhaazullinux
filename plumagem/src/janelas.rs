@@ -1308,6 +1308,10 @@ impl<BackendData: crate::state::Backend + 'static> crate::state::AnvilState<Back
         self.painel.recorte = None;
         crate::render::RECORTE.store(false, std::sync::atomic::Ordering::Relaxed);
         crate::captura::MODO_JANELA.store(false, std::sync::atomic::Ordering::Relaxed);
+        if crate::captura::ESCOLHENDO_JANELA.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            crate::captura::responder("cancelado");
+            return;
+        }
         // Fechar o recorte sem captura pendente = cancelado (com captura
         // pendente, a resposta sai quando o arquivo for salvo).
         if !crate::captura::PEDIDA.load(std::sync::atomic::Ordering::Relaxed)
@@ -1341,6 +1345,15 @@ impl<BackendData: crate::state::Backend + 'static> crate::state::AnvilState<Back
     pub fn verificar_pedido_captura(&mut self) {
         let Some(modo) = crate::captura::ler_pedido() else { return };
         use std::sync::atomic::Ordering::Relaxed;
+        // Compartilhar uma janela: só o clique de escolha, sem capturar.
+        if modo == "escolher-janela" {
+            crate::captura::ESCOLHENDO_JANELA.store(true, Relaxed);
+            crate::captura::MODO_JANELA.store(true, Relaxed);
+            self.painel.menu_aberto = false;
+            self.painel.recorte = Some(None);
+            crate::render::RECORTE.store(true, Relaxed);
+            return;
+        }
         let dela: Vec<WindowElement> = self
             .space
             .elements()

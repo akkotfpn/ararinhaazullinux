@@ -1868,7 +1868,31 @@ fn render_surface<'a>(
     }
     // Tela compartilhada (OBS, Discord...): o quadro vai para o ajudante.
     if crate::captura::transmitindo() {
-        crate::captura::transmitir(renderer, output, &elements, clear_color);
+        let alvo = crate::captura::JANELA_TRANSMITIDA
+            .with(|j| j.borrow().clone())
+            .filter(|w| space.elements().any(|e| e == w));
+        match alvo {
+            // Uma janela só: desenhada sozinha na origem e recortada.
+            Some(w) => {
+                use smithay::backend::renderer::element::AsRenderElements;
+                use smithay::desktop::space::SpaceElement;
+                if let (Some(caixa), Some(loc)) = (space.element_bbox(&w), space.element_location(&w)) {
+                    let escala = output.current_scale().fractional_scale();
+                    let desenho = loc - w.geometry().loc;
+                    let pos = (desenho - caixa.loc).to_physical_precise_round(escala);
+                    let els = AsRenderElements::<UdevRenderer<'a>>::render_elements::<crate::shell::WindowRenderElement<UdevRenderer<'a>>>(
+                        &w,
+                        renderer,
+                        pos,
+                        smithay::utils::Scale::from(escala),
+                        1.0,
+                    );
+                    let tam = caixa.size.to_f64().to_physical(escala).to_i32_round();
+                    crate::captura::transmitir(renderer, output, &els, clear_color, Some((tam.w, tam.h)));
+                }
+            }
+            None => crate::captura::transmitir(renderer, output, &elements, clear_color, None),
+        }
     }
 
     let frame_mode = if surface.disable_direct_scanout {

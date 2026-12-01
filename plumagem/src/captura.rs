@@ -191,13 +191,26 @@ pub fn transmitindo() -> bool {
     }
     if !ativa {
         t.arquivo = None;
+        // Acabou: a próxima transmissão volta a ser da tela inteira.
+        let _ = JANELA_TRANSMITIDA.try_with(|j| j.borrow_mut().take());
     }
     t.ativa = ativa;
     ativa
 }
 
+thread_local! {
+    /// Janela escolhida para compartilhar (None = a tela inteira).
+    pub static JANELA_TRANSMITIDA: std::cell::RefCell<Option<crate::shell::WindowElement>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// A pessoa está escolhendo (com um clique) a janela a compartilhar.
+pub static ESCOLHENDO_JANELA: AtomicBool = AtomicBool::new(false);
+
 /// Manda o quadro atual para o ajudante (no máximo 30 por segundo).
-pub fn transmitir<R, E>(renderer: &mut R, output: &Output, elementos: &[E], fundo: Color32F)
+/// `recorte`: só o canto de cima à esquerda com esse tamanho (uma janela
+/// desenhada na origem).
+pub fn transmitir<R, E>(renderer: &mut R, output: &Output, elementos: &[E], fundo: Color32F, recorte: Option<(i32, i32)>)
 where
     R: Renderer + Offscreen<GlesTexture> + Bind<GlesTexture> + ExportMem,
     R::TextureId: Clone + 'static,
@@ -210,7 +223,20 @@ where
             return;
         }
     }
-    let Ok((px, l, a)) = pixels(renderer, output, elementos, fundo) else { return };
+    let Ok((mut px, mut l, mut a)) = pixels(renderer, output, elementos, fundo) else { return };
+    if let Some((rw, rh)) = recorte {
+        let (rw, rh) = (rw.clamp(1, l), rh.clamp(1, a));
+        if (rw, rh) != (l, a) {
+            let mut v = Vec::with_capacity((rw * rh * 4) as usize);
+            for y in 0..rh as usize {
+                let i = y * l as usize * 4;
+                v.extend_from_slice(&px[i..i + rw as usize * 4]);
+            }
+            px = v;
+            l = rw;
+            a = rh;
+        }
+    }
     let Ok(mut t) = TRANSMISSAO.lock() else { return };
     t.ultimo_quadro = Some(std::time::Instant::now());
     if t.arquivo.is_none() {

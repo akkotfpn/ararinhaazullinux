@@ -22,6 +22,8 @@ use penas::{componentes as c, desenho, tema, App, Cor, Keysym, Opcoes, Tecla, Ui
 const BARRA_A: f32 = 56.0;
 
 static PERMITIDO: AtomicBool = AtomicBool::new(false);
+/// Escolheu compartilhar uma janela só (em vez da tela inteira).
+static SO_JANELA: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Modo {
@@ -670,14 +672,26 @@ impl App for Permitir {
             l - x - 24.0,
             &format!("{} quer ver e transmitir tudo o que aparece na sua tela, inclusive notificações e senhas digitadas.", self.app),
         );
-        c::paragrafo(ui, x, y + 6.0, l - x - 24.0, "Para parar, encerre o compartilhamento no próprio app.");
+        c::paragrafo(
+            ui,
+            x,
+            y + 6.0,
+            l - x - 24.0,
+            "\"Uma janela\" compartilha só a janela em que você clicar a seguir. Para parar, encerre no próprio app.",
+        );
         let by = a - 56.0;
-        if c::botao_direita(ui, l - 20.0, by, "Compartilhar a tela", c::Estilo::Principal, true) {
+        if c::botao_direita(ui, l - 20.0, by, "Tela inteira", c::Estilo::Principal, true) {
             PERMITIDO.store(true, Ordering::Relaxed);
             ui.fechar = true;
         }
-        let bx = l - 20.0 - c::largura_botao("Compartilhar a tela") - 10.0;
-        if c::botao_direita(ui, bx, by, "Cancelar", c::Estilo::Comum, true) {
+        let bx = l - 20.0 - c::largura_botao("Tela inteira") - 10.0;
+        if c::botao_direita(ui, bx, by, "Uma janela…", c::Estilo::Comum, true) {
+            PERMITIDO.store(true, Ordering::Relaxed);
+            SO_JANELA.store(true, Ordering::Relaxed);
+            ui.fechar = true;
+        }
+        let bx2 = bx - c::largura_botao("Uma janela…") - 10.0;
+        if c::botao_direita(ui, bx2, by, "Cancelar", c::Estilo::Comum, true) {
             ui.fechar = true;
         }
         ui.titulo = Some("Compartilhar a tela".into());
@@ -690,10 +704,15 @@ fn main() {
         Some("--permitir") => {
             let app = args.get(2).cloned().unwrap_or_else(|| "Um aplicativo".into());
             penas::executar(
-                Opcoes { titulo: "Compartilhar a tela".into(), app_id: "captura-permitir".into(), tamanho: (520, 240), minimo: (460, 220) },
+                Opcoes { titulo: "Compartilhar a tela".into(), app_id: "captura-permitir".into(), tamanho: (560, 260), minimo: (520, 240) },
                 Box::new(Permitir { app }),
             );
-            std::process::exit(if PERMITIDO.load(Ordering::Relaxed) { 0 } else { 1 });
+            // 0 = tela inteira, 3 = uma janela, 1 = não.
+            std::process::exit(match (PERMITIDO.load(Ordering::Relaxed), SO_JANELA.load(Ordering::Relaxed)) {
+                (true, false) => 0,
+                (true, true) => 3,
+                _ => 1,
+            });
         }
         Some("--abrir") => {
             let mut app = Captura::nova();

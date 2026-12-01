@@ -466,17 +466,43 @@ fn nome_do_app(app_id: &str) -> String {
 }
 
 /// Pergunta à pessoa (janela da Ferramenta de Captura) sem travar o D-Bus.
-async fn permitir(app: &str) -> bool {
-    let Ok(mut filho) = Command::new("captura").args(["--permitir", app]).stdin(Stdio::null()).spawn() else { return false };
+/// Some(false) = tela inteira, Some(true) = uma janela, None = não.
+async fn permitir(app: &str) -> Option<bool> {
+    let Ok(mut filho) = Command::new("captura").args(["--permitir", app]).stdin(Stdio::null()).spawn() else { return None };
     loop {
         match filho.try_wait() {
-            Ok(Some(st)) => return st.success(),
+            Ok(Some(st)) => {
+                return match st.code() {
+                    Some(0) => Some(false),
+                    Some(3) => Some(true),
+                    _ => None,
+                }
+            }
             Ok(None) => {
                 async_io::Timer::after(Duration::from_millis(100)).await;
             }
-            Err(_) => return false,
+            Err(_) => return None,
         }
     }
+}
+
+/// Pede à Plumagem para a pessoa clicar na janela a compartilhar.
+async fn escolher_janela() -> bool {
+    let Ok(rt) = std::env::var("XDG_RUNTIME_DIR") else { return false };
+    let rt = PathBuf::from(rt);
+    let resultado = rt.join("ararinha-captura.resultado");
+    let _ = std::fs::remove_file(&resultado);
+    if std::fs::write(rt.join("ararinha-captura.pedido"), "escolher-janela").is_err() {
+        return false;
+    }
+    for _ in 0..1200 {
+        if let Ok(t) = std::fs::read_to_string(&resultado) {
+            let _ = std::fs::remove_file(&resultado);
+            return t.trim() == "ok";
+        }
+        async_io::Timer::after(Duration::from_millis(100)).await;
+    }
+    false
 }
 
 /// Liga o ajudante do PipeWire e espera ele dizer o nó e o tamanho.
@@ -553,7 +579,11 @@ impl Transmissao {
         _parent_window: String,
         _options: HashMap<String, OwnedValue>,
     ) -> (u32, HashMap<String, OwnedValue>) {
-        if !permitir(&nome_do_app(&app_id)).await {
+        let Some(janela) = permitir(&nome_do_app(&app_id)).await else {
+            return (1, HashMap::new());
+        };
+        // Uma janela: a Plumagem mostra "clique na janela" e responde.
+        if janela && !escolher_janela().await {
             return (1, HashMap::new());
         }
         let Some((filho, no, w, h)) = ligar_ajudante().await else { return (2, HashMap::new()) };
@@ -566,17 +596,17 @@ impl Transmissao {
         let mut props: HashMap<String, OwnedValue> = HashMap::new();
         props.insert("size".into(), valor((w, h)));
         props.insert("position".into(), valor((0i32, 0i32)));
-        props.insert("source_type".into(), valor(1u32));
+        props.insert("source_type".into(), valor(if janela { 2u32 } else { 1u32 }));
         let fluxos: Vec<(u32, HashMap<String, OwnedValue>)> = vec![(no, props)];
         let mut r = HashMap::new();
         r.insert("streams".to_string(), valor(fluxos));
         (0, r)
     }
 
-    /// 1 = monitor (tela inteira).
+    /// 1 = monitor (tela inteira), 2 = janela.
     #[zbus(property)]
     fn available_source_types(&self) -> u32 {
-        1
+        3
     }
 
     /// 2 = cursor desenhado na imagem.

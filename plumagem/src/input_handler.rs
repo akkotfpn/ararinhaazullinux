@@ -452,6 +452,19 @@ impl<BackendData: Backend> AnvilState<BackendData> {
             {
                 // Modo janela: o clique escolhe a janela inteira.
                 let alvo = self.space.element_under(pos).map(|(w, _)| w.clone());
+                if crate::captura::ESCOLHENDO_JANELA.swap(false, Ordering::Relaxed) {
+                    // Escolheu a janela a compartilhar.
+                    if let Some(w) = alvo {
+                        crate::captura::JANELA_TRANSMITIDA.with(|j| *j.borrow_mut() = Some(w));
+                        crate::captura::responder("ok");
+                    } else {
+                        crate::captura::responder("cancelado");
+                    }
+                    self.painel.recorte = None;
+                    crate::render::RECORTE.store(false, Ordering::Relaxed);
+                    crate::captura::MODO_JANELA.store(false, Ordering::Relaxed);
+                    return;
+                }
                 let geo_saida = self.space.outputs().next().and_then(|o| {
                     let esc = o.current_scale().fractional_scale();
                     self.space.output_geometry(o).map(|g| (g, esc))
