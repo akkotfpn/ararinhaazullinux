@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Publica a última imagem construída numa Release do GitHub.
+# Só manual (workflow_dispatch): nunca roda por pull_request.
+name: Publicar versão
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da versão (ex.: fase-2)"
+        required: true
+      titulo:
+        description: "Título da Release"
+        required: true
+      notas:
+        description: "Arquivo com as notas (no repositório)"
+        required: true
+      prefixo:
+        description: "Prefixo dos arquivos (ex.: ararinha-fase2)"
+        required: true
+
+concurrency:
+  group: ninhada-build
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publicar:
+    runs-on: [self-hosted, ninhada]
+    timeout-minutes: 120
+    env:
+      SAIDA: /home/ninhada/saida
+      TAG: ${{ inputs.tag }}
+      TITULO: ${{ inputs.titulo }}
+      NOTAS: ${{ inputs.notas }}
+      PREFIXO: ${{ inputs.prefixo }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Preparar arquivos
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/versao"
+          rm -rf "$D"; mkdir -p "$D"
+          cp "$SAIDA/imagens/ararinha-x86_64.qcow2" "$D/$PREFIXO-x86_64.qcow2"
+          xz -T0 -6 -c "$SAIDA/imagens/ararinha-x86_64.raw" > "$D/$PREFIXO-x86_64.img.xz"
+          (cd "$D" && sha256sum *.qcow2 *.img.xz > SHA256SUMS && cat SHA256SUMS)
+          ls -lh "$D"
+
+      - name: Criar a Release e enviar
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/versao"
+          api() { curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$@"; }
+          corpo=$(python3 -c 'import json,os,sys; print(json.dumps({"tag_name":os.environ["TAG"],"target_commitish":os.environ["GITHUB_SHA"],"name":os.environ["TITULO"],"body":open(os.environ["NOTAS"]).read(),"draft":False,"prerelease":True}))')
+          if api "https://api.github.com/repos/$REPO/releases/tags/$TAG" -o "$RUNNER_TEMP/rel.json" 2>/dev/null; then
+            echo "Release $TAG já existe: atualizando os arquivos."
+          else
+            api -X POST "https://api.github.com/repos/$REPO/releases" -d "$corpo" -o "$RUNNER_TEMP/rel.json"
+          fi
+          id=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/rel.json"))["id"])')
+          # Apaga arquivos antigos com o mesmo nome (republicar).
+          api "https://api.github.com/repos/$REPO/releases/$id/assets?per_page=100" | python3 -c 'import json,sys; [print(a["id"],a["name"]) for a in json.load(sys.stdin)]' | while read -r aid nome; do
+            [[ -f "$D/$nome" ]] && api -X DELETE "https://api.github.com/repos/$REPO/releases/assets/$aid" || true
+          done
+          for f in "$D"/*; do
+            n=$(basename "$f")
+            echo "Enviando $n ($(du -h "$f" | cut -f1))"
+            api -X POST -H "Content-Type: application/octet-stream" --data-binary @"$f" \
+              "https://uploads.github.com/repos/$REPO/releases/$id/assets?name=$n" -o /dev/null
+          done
+          python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/rel.json"))["html_url"])'
