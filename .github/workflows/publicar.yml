@@ -70,7 +70,7 @@ jobs:
           for f in "$D"/*; do
             n=$(basename "$f")
             echo "Enviando $n ($(du -h "$f" | cut -f1))"
-            api -X POST -H "Content-Type: application/octet-stream" --data-binary @"$f" \
+            api -X POST -H "Content-Type: application/octet-stream" -T "$f" \
               "https://uploads.github.com/repos/$REPO/releases/$id/assets?name=$n" -o /dev/null
           done
           python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/rel.json"))["html_url"])'
