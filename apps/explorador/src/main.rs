@@ -219,6 +219,16 @@ struct Explorador {
     /// são movidos pela Plumagem logo depois).
     reler_em: Option<std::time::Instant>,
     unidades_rx: Option<std::sync::mpsc::Receiver<Vec<Unidade>>>,
+    /// Pergunta "Substituir ou pular?" aberta.
+    conflito: Option<Conflito>,
+}
+
+#[derive(Clone)]
+struct Conflito {
+    origens: Vec<PathBuf>,
+    destino: PathBuf,
+    mover: bool,
+    nomes: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -605,6 +615,7 @@ impl Explorador {
             menu_ferr: None,
             reler_em: None,
             unidades_rx: None,
+            conflito: None,
         };
         e.ordem = match penas::ler_chave_config("explorador_ordem").as_deref() {
             Some("data") => Ordem::Data,
@@ -851,9 +862,72 @@ impl Explorador {
             return;
         }
         let origens: Vec<PathBuf> = itens.into_iter().map(|e| e.caminho).collect();
+        self.iniciar_transferencia(origens, destino, !copiar);
+    }
+
+    /// Começa a copiar/mover; se já existir algo com o mesmo nome no
+    /// destino, pergunta antes (Substituir, Pular, Manter os dois).
+    fn iniciar_transferencia(&mut self, origens: Vec<PathBuf>, destino: PathBuf, mover: bool) {
+        let nomes = copia::conflitos(&origens, &destino);
+        if nomes.is_empty() {
+            self.transferir_com(origens, destino, mover, copia::Politica::ManterOsDois);
+        } else {
+            self.conflito = Some(Conflito { origens, destino, mover, nomes });
+        }
+    }
+
+    fn transferir_com(&mut self, origens: Vec<PathBuf>, destino: PathBuf, mover: bool, politica: copia::Politica) {
         let (tx, rx) = std::sync::mpsc::channel();
-        copia::transferir(origens, destino, !copiar, tx);
+        copia::transferir(origens, destino, mover, politica, tx);
         self.tarefa = Some(rx);
+    }
+
+    /// Janela "Substituir ou pular?".
+    fn desenhar_conflito(&mut self, ui: &mut Ui, l: f32, a: f32) {
+        let Some(c) = self.conflito.clone() else { return };
+        ui.tela.retangulo(0.0, 0.0, l, a, 0.0, Cor(11, 26, 46, 90));
+        let (cl, ca) = (500.0f32.min(l - 40.0), 230.0);
+        let (x, y) = ((l - cl) / 2.0, (a - ca) / 2.0);
+        ui.tela.retangulo(x + 3.0, y + 6.0, cl, ca, 12.0, Cor(0, 0, 0, 50));
+        ui.tela.retangulo(x, y, cl, ca, 12.0, tema::BORDA());
+        ui.tela.retangulo(x + 1.0, y + 1.0, cl - 2.0, ca - 2.0, 11.0, tema::JANELA());
+        let pasta = c.destino.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "/".into());
+        let titulo = if c.nomes.len() == 1 {
+            "Já existe um item com esse nome".to_string()
+        } else {
+            format!("{} itens já existem no destino", c.nomes.len())
+        };
+        ui.tela.texto(x + 24.0, y + 40.0, 17.0, tema::TEXTO(), &titulo);
+        let exemplo = if c.nomes.len() == 1 {
+            format!("\"{}\" já está em \"{pasta}\".", c.nomes[0])
+        } else {
+            format!("\"{}\" e outros já estão em \"{pasta}\".", c.nomes[0])
+        };
+        ui.tela.texto(x + 24.0, y + 72.0, 13.0, tema::TEXTO_SECUNDARIO(), &desenho::encurtar(13.0, &exemplo, cl - 48.0));
+        ui.tela.texto(x + 24.0, y + 96.0, 13.0, tema::TEXTO_SECUNDARIO(), "O que fazer com eles?");
+        let by = y + ca - 56.0;
+        let mut escolha = None;
+        let mut bx = x + 24.0;
+        for (rot, pol, estilo) in [
+            ("Substituir", Some(copia::Politica::Substituir), penas::componentes::Estilo::Principal),
+            ("Pular", Some(copia::Politica::Pular), penas::componentes::Estilo::Comum),
+            ("Manter os dois", Some(copia::Politica::ManterOsDois), penas::componentes::Estilo::Comum),
+            ("Cancelar", None, penas::componentes::Estilo::Comum),
+        ] {
+            if penas::componentes::botao(ui, bx, by, rot, estilo, true) {
+                escolha = Some(pol);
+            }
+            bx += penas::componentes::largura_botao(rot) + 8.0;
+        }
+        // Clique fora não passa para a lista atrás.
+        ui.clique = false;
+        ui.clique_direito = false;
+        if let Some(pol) = escolha {
+            self.conflito = None;
+            if let Some(pol) = pol {
+                self.transferir_com(c.origens, c.destino, c.mover, pol);
+            }
+        }
     }
 
     /// Escreve a escolha no stdout e fecha.
@@ -1621,9 +1695,7 @@ impl Explorador {
         if corte {
             self.transferencia = None;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        copia::transferir(origens, dir, corte, tx);
-        self.tarefa = Some(rx);
+        self.iniciar_transferencia(origens, dir, corte);
     }
 
     fn abrir(&mut self, e: &Entrada) {
@@ -1849,6 +1921,12 @@ impl App for Explorador {
                 self.tecla_mapear(tecla);
                 continue;
             }
+            if self.conflito.is_some() {
+                if tecla == Tecla::Esc {
+                    self.conflito = None;
+                }
+                continue;
+            }
             if self.propriedades.is_some() {
                 if matches!(tecla, Tecla::Esc | Tecla::Enter) {
                     self.propriedades = None;
@@ -1986,6 +2064,18 @@ impl App for Explorador {
             ui.titulo = Some(self.titulo());
         }
 
+        // "Substituir ou pular?": modal; o clique fica guardado para os
+        // botões dele (desenhados no fim, por cima de tudo).
+        let clique_conflito = if self.conflito.is_some() {
+            let c = ui.clique;
+            ui.clique = false;
+            ui.duplo = false;
+            ui.clique_direito = false;
+            ui.rolagem = 0.0;
+            c
+        } else {
+            false
+        };
         // Diálogo "Mapear unidade de rede": modal, os cliques são dele.
         let (l_tela, a_tela) = (ui.largura(), ui.altura());
         if self.mapear.is_some() {
@@ -2206,6 +2296,10 @@ impl App for Explorador {
 
         if self.mapear.is_some() {
             self.desenhar_mapear(ui, l, a);
+        }
+        if self.conflito.is_some() {
+            ui.clique = clique_conflito;
+            self.desenhar_conflito(ui, l, a);
         }
         if self.propriedades.is_some() {
             self.desenhar_propriedades(ui, l, a);

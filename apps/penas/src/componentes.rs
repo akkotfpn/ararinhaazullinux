@@ -6,7 +6,7 @@
 //! espaçamento 4/8/12/16/24, raios 6/8/12, texto 11,5/13/14/16/22,
 //! botões e campos com 36 px de altura.
 
-use crate::{desenho, tema, Tecla, Ui};
+use crate::{desenho, desenho::Cor, tema, Tecla, Ui};
 
 pub mod medida {
     pub const ESP_1: f32 = 4.0;
@@ -416,4 +416,40 @@ pub fn medidor_senha(ui: &mut Ui, x: f32, y: f32, l: f32, senha: &str) {
     if !rot.is_empty() {
         ui.tela.texto(x, y + 20.0, TEXTO_P, tema::TEXTO_SECUNDARIO(), rot);
     }
+}
+
+/// Dica (tooltip) num balão logo abaixo de `y`, centrada em `cx`.
+pub fn dica(ui: &mut Ui, cx: f32, y: f32, texto: &str) {
+    let lt = crate::desenho::medir(12.0, texto);
+    let tx = (cx - lt / 2.0 - 8.0).max(4.0).min(ui.largura() - lt - 20.0);
+    ui.tela.retangulo(tx, y, lt + 16.0, 24.0, 5.0, tema::BORDA());
+    ui.tela.retangulo(tx + 1.0, y + 1.0, lt + 14.0, 22.0, 4.0, tema::JANELA());
+    ui.tela.texto(tx + 8.0, y + 17.0, 12.0, tema::TEXTO(), texto);
+}
+
+/// Botão quadrado só com ícone (barra de ferramentas), com dica ao passar o
+/// mouse. `icone` desenha no centro (cx, cy) com a cor certa (apagada se
+/// inativo). Devolve true no clique.
+pub fn botao_icone(
+    ui: &mut Ui,
+    x: f32,
+    y: f32,
+    lado: f32,
+    ativo: bool,
+    marcado: bool,
+    texto_dica: &str,
+    icone: impl FnOnce(&mut Ui, f32, f32, Cor),
+) -> bool {
+    let sobre = ativo && ui.sobre(x, y, lado, lado);
+    if marcado {
+        ui.tela.retangulo(x, y, lado, lado, 8.0, tema::DESTAQUE_SUAVE());
+    } else if sobre {
+        ui.tela.retangulo(x, y, lado, lado, 8.0, tema::SUPERFICIE_ALTA());
+    }
+    let cor = if ativo { tema::TEXTO() } else { tema::BORDA() };
+    icone(ui, x + lado / 2.0, y + lado / 2.0, cor);
+    if sobre && !texto_dica.is_empty() {
+        dica(ui, x + lado / 2.0, y + lado + 6.0, texto_dica);
+    }
+    ativo && ui.clicou(x, y, lado, lado)
 }

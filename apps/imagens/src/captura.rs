@@ -327,26 +327,6 @@ impl Captura {
         self.imagem = Some(image::imageops::crop_imm(&img, x0, y0, x1 - x0, y1 - y0).to_image());
         self.reduzida = None;
     }
-
-    /// Botão de ícone da barra (com dica). Devolve true no clique.
-    fn botao_icone(ui: &mut Ui, x: f32, y: f32, ativo: bool, marcado: bool, dica: &str, desenho_icone: impl FnOnce(&mut Ui, f32, f32, Cor)) -> bool {
-        let s = ativo && ui.sobre(x, y, 40.0, 40.0);
-        if marcado {
-            ui.tela.retangulo(x, y, 40.0, 40.0, 8.0, tema::DESTAQUE_SUAVE());
-        } else if s {
-            ui.tela.retangulo(x, y, 40.0, 40.0, 8.0, tema::SUPERFICIE_ALTA());
-        }
-        let cor = if ativo { tema::TEXTO() } else { tema::BORDA() };
-        desenho_icone(ui, x + 20.0, y + 20.0, cor);
-        if s {
-            let lt = desenho::medir(12.0, dica);
-            let tx = (x + 20.0 - lt / 2.0 - 8.0).max(4.0);
-            ui.tela.retangulo(tx, y + 46.0, lt + 16.0, 24.0, 5.0, tema::BORDA());
-            ui.tela.retangulo(tx + 1.0, y + 47.0, lt + 14.0, 22.0, 4.0, tema::JANELA());
-            ui.tela.texto(tx + 8.0, y + 63.0, 12.0, tema::TEXTO(), dica);
-        }
-        ativo && ui.clicou(x, y, 40.0, 40.0)
-    }
 }
 
 impl App for Captura {
@@ -521,7 +501,7 @@ impl App for Captura {
         // Modo: retângulo, janela, tela inteira.
         for (m, dica) in [(Modo::Retangulo, "Retângulo"), (Modo::Janela, "Janela"), (Modo::Tela, "Tela inteira")] {
             let marcado = self.modo == m;
-            if Self::botao_icone(ui, x, 8.0, true, marcado, dica, |ui, cx, cy, cor| match m {
+            if c::botao_icone(ui, x, 8.0, 40.0, true, marcado, dica, |ui, cx, cy, cor| match m {
                 Modo::Retangulo => {
                     for k in 0..4 {
                         let o = k as f32 * 5.0;
@@ -575,7 +555,7 @@ impl App for Captura {
                 Ferramenta::Marca => Some(CORES_MARCA[self.cor_marca]),
                 _ => None,
             };
-            if Self::botao_icone(ui, x, 8.0, tem, marcado, dica, |ui, cx, cy, cor| match f {
+            if c::botao_icone(ui, x, 8.0, 40.0, tem, marcado, dica, |ui, cx, cy, cor| match f {
                 Ferramenta::Caneta | Ferramenta::Marca => {
                     let larg = if f == Ferramenta::Marca { 4.0 } else { 2.0 };
                     ui.tela.linha(cx - 7.0, cy + 7.0, cx + 6.0, cy - 6.0, larg + 1.0, cor);
@@ -611,7 +591,7 @@ impl App for Captura {
         ui.tela.retangulo(x, 14.0, 1.0, 28.0, 0.0, tema::BORDA());
         x += 10.0;
         let pode_desfazer = !self.historico.is_empty();
-        if Self::botao_icone(ui, x, 8.0, pode_desfazer, false, "Desfazer (Ctrl+Z)", |ui, cx, cy, cor| {
+        if c::botao_icone(ui, x, 8.0, 40.0, pode_desfazer, false, "Desfazer (Ctrl+Z)", |ui, cx, cy, cor| {
             ui.tela.linha(cx - 8.0, cy - 2.0, cx + 4.0, cy - 2.0, 1.8, cor);
             ui.tela.linha(cx + 4.0, cy - 2.0, cx + 8.0, cy + 2.0, 1.8, cor);
             ui.tela.linha(cx + 8.0, cy + 2.0, cx + 8.0, cy + 7.0, 1.8, cor);
@@ -624,14 +604,14 @@ impl App for Captura {
 
         // Copiar e salvar, à direita.
         let xs = l - 10.0 - 40.0;
-        if Self::botao_icone(ui, xs, 8.0, tem && self.salvar_rx.is_none(), false, "Salvar como (Ctrl+S)", |ui, cx, cy, cor| {
+        if c::botao_icone(ui, xs, 8.0, 40.0, tem && self.salvar_rx.is_none(), false, "Salvar como (Ctrl+S)", |ui, cx, cy, cor| {
             ui.tela.contorno(cx - 8.0, cy - 8.0, 16.0, 16.0, 1.6, cor);
             ui.tela.retangulo(cx - 4.0, cy - 8.0, 8.0, 5.0, 0.0, cor);
             ui.tela.retangulo(cx - 5.0, cy + 2.0, 10.0, 6.0, 0.0, cor);
         }) {
             self.salvar_como();
         }
-        if xs - 42.0 > x && Self::botao_icone(ui, xs - 42.0, 8.0, tem, false, "Copiar (Ctrl+C)", |ui, cx, cy, cor| {
+        if xs - 42.0 > x && c::botao_icone(ui, xs - 42.0, 8.0, 40.0, tem, false, "Copiar (Ctrl+C)", |ui, cx, cy, cor| {
             ui.tela.contorno(cx - 8.0, cy - 9.0, 11.0, 13.0, 1.5, cor);
             ui.tela.contorno(cx - 3.0, cy - 4.0, 11.0, 13.0, 1.5, cor);
         }) {
