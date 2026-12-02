@@ -87,10 +87,21 @@ fn ler() -> Estado {
     e
 }
 
+/// Roda o wpctl fora da janela (ele pode levar dezenas de ms).
+fn wpctl(args: Vec<String>) {
+    std::thread::spawn(move || {
+        let _ = Command::new("wpctl").args(&args).status();
+    });
+}
+
 #[derive(Default)]
 pub struct PaginaSom {
     estado: Estado,
     lido: Option<std::time::Instant>,
+    /// Leitura do wpctl em andamento (numa thread).
+    lendo: Option<std::sync::mpsc::Receiver<Estado>>,
+    /// Último volume mandado por nó (não repete o mesmo valor ao arrastar).
+    enviado: Vec<(u32, f32)>,
     /// Barra sendo arrastada: (id do nó).
     arrastando: Option<u32>,
 }
@@ -121,18 +132,33 @@ impl PaginaSom {
         }
         // Clique no "%"/"mudo": liga e desliga o mudo.
         if ui.clicou(bx + bw + 8.0, y, 62.0, 28.0) {
-            let _ = Command::new("wpctl").args(["set-mute", &d.id.to_string(), "toggle"]).status();
+            wpctl(vec!["set-mute".into(), d.id.to_string(), "toggle".into()]);
         }
         novo
     }
 
     pub fn desenhar(&mut self, ui: &mut Ui, x0: f32, l: f32) {
         // Relê a cada 2 s (apps começam e param de tocar), menos arrastando.
-        if self.arrastando.is_none() && self.lido.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(true) {
-            self.estado = ler();
-            self.lido = Some(std::time::Instant::now());
+        if let Some(rx) = &self.lendo {
+            if let Ok(e) = rx.try_recv() {
+                if self.arrastando.is_none() {
+                    self.estado = e;
+                }
+                self.lendo = None;
+            } else {
+                ui.acordar_em = Some(Duration::from_millis(50));
+            }
         }
-        ui.acordar_em = Some(Duration::from_millis(if self.arrastando.is_some() { 30 } else { 2000 }));
+        if self.lendo.is_none() && self.arrastando.is_none() && self.lido.map(|t| t.elapsed() > Duration::from_secs(2)).unwrap_or(true) {
+            self.lido = Some(std::time::Instant::now());
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(ler());
+            });
+            self.lendo = Some(rx);
+        }
+        let espera = Duration::from_millis(if self.arrastando.is_some() { 30 } else { 2000 });
+        ui.acordar_em = Some(ui.acordar_em.map(|a| a.min(espera)).unwrap_or(espera));
         let x = x0 + 32.0;
         let w = (l - 64.0).min(640.0);
         ui.tela.texto(x, 52.0, 22.0, tema::TEXTO(), "Som");
@@ -174,7 +200,12 @@ impl PaginaSom {
             }
         }
         for (id, v) in mudar {
-            let _ = Command::new("wpctl").args(["set-volume", &id.to_string(), &format!("{v:.2}")]).status();
+            let ja = self.enviado.iter().find(|(i, _)| *i == id).map(|(_, x)| *x);
+            if ja.map(|x| (x - v).abs() >= 0.01).unwrap_or(true) {
+                wpctl(vec!["set-volume".into(), id.to_string(), format!("{v:.2}")]);
+                self.enviado.retain(|(i, _)| *i != id);
+                self.enviado.push((id, v));
+            }
             for d in self.estado.saidas.iter_mut().chain(self.estado.entradas.iter_mut()).chain(self.estado.apps.iter_mut()) {
                 if d.id == id {
                     d.volume = v;
@@ -182,7 +213,7 @@ impl PaginaSom {
             }
         }
         if let Some(id) = padrao {
-            let _ = Command::new("wpctl").args(["set-default", &id.to_string()]).status();
+            wpctl(vec!["set-default".into(), id.to_string()]);
             self.lido = None;
         }
         y += 16.0;
