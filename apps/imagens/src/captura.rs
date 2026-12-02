@@ -84,6 +84,22 @@ fn arquivo_runtime(nome: &str) -> Option<PathBuf> {
     std::env::var("XDG_RUNTIME_DIR").ok().map(|d| PathBuf::from(d).join(nome))
 }
 
+/// Manda o pedido pela linha de controle da Plumagem (resposta imediata);
+/// sem ela, pelo arquivo de pedido (conferido a cada 2 s).
+fn pedir_plumagem(modo: &str) -> bool {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    if let Some(p) = arquivo_runtime("plumagem-ctl") {
+        let f = std::fs::OpenOptions::new().write(true).custom_flags(0o4000).open(p);
+        if let Ok(mut f) = f {
+            if f.write_all(format!("captura {modo}\n").as_bytes()).is_ok() {
+                return true;
+            }
+        }
+    }
+    arquivo_runtime("ararinha-captura.pedido").map(|p| std::fs::write(p, modo).is_ok()).unwrap_or(false)
+}
+
 fn abrir_png(p: &std::path::Path) -> Option<image::RgbaImage> {
     image::open(p).ok().map(|i| i.to_rgba8())
 }
@@ -209,9 +225,10 @@ impl Captura {
         if let Some(r) = arquivo_runtime("ararinha-captura.resultado") {
             let _ = std::fs::remove_file(r);
         }
-        match arquivo_runtime("ararinha-captura.pedido").map(|p| std::fs::write(p, modo)) {
-            Some(Ok(())) => self.esperando = Some(Instant::now()),
-            _ => self.avisar("Não deu para pedir a captura à Plumagem."),
+        if pedir_plumagem(modo) {
+            self.esperando = Some(Instant::now());
+        } else {
+            self.avisar("Não deu para pedir a captura à Plumagem.");
         }
     }
 

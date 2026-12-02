@@ -492,7 +492,17 @@ async fn escolher_janela() -> bool {
     let rt = PathBuf::from(rt);
     let resultado = rt.join("ararinha-captura.resultado");
     let _ = std::fs::remove_file(&resultado);
-    if std::fs::write(rt.join("ararinha-captura.pedido"), "escolher-janela").is_err() {
+    let pelo_ctl = {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(0o4000)
+            .open(rt.join("plumagem-ctl"))
+            .and_then(|mut f| f.write_all(b"captura escolher-janela\n"))
+            .is_ok()
+    };
+    if !pelo_ctl && std::fs::write(rt.join("ararinha-captura.pedido"), "escolher-janela").is_err() {
         return false;
     }
     for _ in 0..1200 {

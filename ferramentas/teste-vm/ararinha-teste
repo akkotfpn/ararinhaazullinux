@@ -74,8 +74,12 @@ mandar processos.txt /tmp/processos.txt
 # Prints, pedidos à Plumagem (como na Ferramenta de Captura).
 pedir() {
   rm -f "$rt/ararinha-captura.resultado"
-  printf '%s' "$1" > "$rt/ararinha-captura.pedido"
-  chown $u: "$rt/ararinha-captura.pedido"
+  if [ -p "$rt/plumagem-ctl" ]; then
+    echo "captura $1" > "$rt/plumagem-ctl"
+  else
+    printf '%s' "$1" > "$rt/ararinha-captura.pedido"
+    chown $u: "$rt/ararinha-captura.pedido"
+  fi
   for _ in $(seq 1 60); do
     [ -s "$rt/ararinha-captura.resultado" ] && break
     sleep 0.5

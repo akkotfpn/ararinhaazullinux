@@ -1343,7 +1343,14 @@ impl<BackendData: crate::state::Backend + 'static> crate::state::AnvilState<Back
     /// Pedido da Ferramenta de Captura: esconde a janela dela e captura a
     /// tela inteira, um recorte ou uma janela.
     pub fn verificar_pedido_captura(&mut self) {
-        let Some(modo) = crate::captura::ler_pedido() else { return };
+        if let Some(modo) = crate::captura::ler_pedido() {
+            self.pedido_captura(&modo);
+        }
+    }
+
+    /// Pedido de captura (pelo canal plumagem-ctl ou pelo arquivo antigo).
+    pub fn pedido_captura(&mut self, modo: &str) {
+        let modo = modo.trim().to_string();
         use std::sync::atomic::Ordering::Relaxed;
         // Pedidos do teste automático (só abrem/fecham o menu e capturam sem
         // esconder nada).

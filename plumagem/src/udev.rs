@@ -311,7 +311,9 @@ pub fn run_udev() {
         })
         .unwrap();
 
-    // Ninho: entrar sem Enter (confere a senha quando para de digitar).
+    // Ninho: entrar sem Enter (confere a senha quando para de digitar), a
+    // cada 200 ms. Na sessão os pedidos chegam pelo plumagem-ctl: aqui só
+    // sobra conferir o arquivo de pedido antigo, a cada 2 s.
     event_loop
         .handle()
         .insert_source(Timer::from_duration(std::time::Duration::from_millis(200)), |_, _, data| {
@@ -319,10 +321,11 @@ pub fn run_udev() {
             crate::metricas::gravar_se_hora();
             if data.ninho.is_some() {
                 data.processar_ninho();
+                TimeoutAction::ToDuration(std::time::Duration::from_millis(200))
             } else {
                 data.verificar_pedido_captura();
+                TimeoutAction::ToDuration(std::time::Duration::from_secs(2))
             }
-            TimeoutAction::ToDuration(std::time::Duration::from_millis(200))
         })
         .unwrap();
 
@@ -369,6 +372,12 @@ pub fn run_udev() {
                 for pedido in crate::controle::ler(&mut leitor) {
                     match pedido.as_str() {
                         "bloquear" => data.bloquear(),
+                        // Ferramenta de Captura, portal e teste: "captura <modo>".
+                        o if o.starts_with("captura ") => {
+                            if data.ninho.is_none() {
+                                data.pedido_captura(&o["captura ".len()..]);
+                            }
+                        }
                         "bandeja" => data.painel.ler_bandeja(),
                         o if o.starts_with("bandeja-menu ") => {
                             if let Ok(n) = o["bandeja-menu ".len()..].trim().parse::<usize>() {
