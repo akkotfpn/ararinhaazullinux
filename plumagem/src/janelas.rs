@@ -1345,6 +1345,26 @@ impl<BackendData: crate::state::Backend + 'static> crate::state::AnvilState<Back
     pub fn verificar_pedido_captura(&mut self) {
         let Some(modo) = crate::captura::ler_pedido() else { return };
         use std::sync::atomic::Ordering::Relaxed;
+        // Pedidos do teste automático (só abrem/fecham o menu e capturam sem
+        // esconder nada).
+        match modo.as_str() {
+            "iniciar" => {
+                self.painel.abrir_menu();
+                crate::captura::responder("ok");
+                return;
+            }
+            "fechar-menu" => {
+                self.painel.menu_aberto = false;
+                crate::captura::responder("ok");
+                return;
+            }
+            "tela-teste" => {
+                crate::captura::PARA_APP.store(true, Relaxed);
+                crate::captura::pedir();
+                return;
+            }
+            _ => {}
+        }
         // Compartilhar uma janela: só o clique de escolha, sem capturar.
         if modo == "escolher-janela" {
             crate::captura::ESCOLHENDO_JANELA.store(true, Relaxed);

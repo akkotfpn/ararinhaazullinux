@@ -8,6 +8,7 @@
 //! um botão foi clicada.
 
 pub mod componentes;
+pub mod metricas;
 pub mod sistema;
 pub mod desenho;
 
@@ -470,6 +471,7 @@ fn instalar_relatorio(app_id: String, titulo: String) {
 /// Abre a janela e roda o app até ela ser fechada.
 pub fn executar(opcoes: Opcoes, app: Box<dyn App>) {
     instalar_relatorio(opcoes.app_id.clone(), opcoes.titulo.clone());
+    metricas::iniciar(&opcoes.app_id);
     let conn = match Connection::connect_to_env() {
         Ok(c) => c,
         Err(e) => {
@@ -512,6 +514,7 @@ pub fn executar(opcoes: Opcoes, app: Box<dyn App>) {
         shm,
         pool,
         buffer: None,
+        ultimo: Vec::new(),
         window,
         largura: l,
         altura: a,
@@ -628,6 +631,8 @@ struct Janela {
     shm: Shm,
     pool: SlotPool,
     buffer: Option<Buffer>,
+    /// O último quadro enviado (para mandar só as linhas que mudaram).
+    ultimo: Vec<u8>,
     window: Window,
     largura: u32,
     altura: u32,
@@ -708,7 +713,9 @@ impl Janela {
             titulo: None,
             acordar_em: None,
         };
+        let inicio = Instant::now();
         self.app.desenhar(&mut ui);
+        let ns_app = inicio.elapsed().as_nanos() as u64;
         let (fechar, redesenhar, titulo) = (ui.fechar, ui.redesenhar, ui.titulo.take());
         // Ainda há rolagem a entregar: outro quadro logo.
         let redesenhar = redesenhar || self.rolagem.abs() > 0.0;
@@ -740,6 +747,23 @@ impl Janela {
         self.sujo = redesenhar;
 
         let stride = l as i32 * 4;
+        // Quais linhas mudaram desde o último quadro enviado? Nenhuma: não
+        // manda nada (o compositor nem redesenha). Algumas: só elas vão.
+        let linha = stride as usize;
+        let px = self.tela.pixels();
+        let faixa = if self.ultimo.len() == px.len() {
+            let difere = |y: usize| px[y * linha..(y + 1) * linha] != self.ultimo[y * linha..(y + 1) * linha];
+            (0..a as usize).find(|&y| difere(y)).map(|y0| {
+                let y1 = (y0..a as usize).rev().find(|&y| difere(y)).unwrap_or(y0);
+                (y0, y1 + 1)
+            })
+        } else {
+            Some((0, a as usize))
+        };
+        let Some((y0, y1)) = faixa else {
+            metricas::quadro(ns_app, inicio.elapsed().as_nanos() as u64, 0, true);
+            return;
+        };
         let precisa_novo = self
             .buffer
             .as_ref()
@@ -748,6 +772,8 @@ impl Janela {
         if precisa_novo {
             self.buffer = None;
         }
+        // O buffer de antes ainda tem o último quadro: dá para mandar só a faixa.
+        let mut parcial = self.buffer.is_some() && self.ultimo.len() == px.len();
         let buffer = match self.buffer.take() {
             Some(b) => b,
             None => match self.pool.create_buffer(l as i32, a as i32, stride, wl_shm::Format::Argb8888) {
@@ -760,15 +786,26 @@ impl Janela {
         };
         let buffer = match self.pool.canvas(&buffer) {
             Some(_) => buffer,
-            // O compositor ainda usa o anterior: cria outro.
-            None => match self.pool.create_buffer(l as i32, a as i32, stride, wl_shm::Format::Argb8888) {
-                Ok((b, _)) => b,
-                Err(_) => return,
-            },
+            // O compositor ainda usa o anterior: cria outro (inteiro).
+            None => {
+                parcial = false;
+                match self.pool.create_buffer(l as i32, a as i32, stride, wl_shm::Format::Argb8888) {
+                    Ok((b, _)) => b,
+                    Err(_) => return,
+                }
+            }
         };
+        let (y0, y1) = if parcial { (y0, y1) } else { (0, a as usize) };
         if let Some(canvas) = self.pool.canvas(&buffer) {
-            self.tela.copiar_para_argb(canvas);
+            let (i0, i1) = (y0 * linha, (y1 * linha).min(canvas.len()).min(px.len()));
+            canvas[i0..i1].copy_from_slice(&px[i0..i1]);
         }
+        if self.ultimo.len() == px.len() {
+            self.ultimo[y0 * linha..y1 * linha].copy_from_slice(&px[y0 * linha..y1 * linha]);
+        } else {
+            self.ultimo = px.to_vec();
+        }
+        metricas::quadro(ns_app, inicio.elapsed().as_nanos() as u64, ((y1 - y0) * linha) as u64, false);
         let surface = self.window.wl_surface();
         if let Some(v) = &self.viewport {
             if (z - 1.0).abs() > 0.001 {
@@ -777,7 +814,7 @@ impl Janela {
                 v.set_destination(-1, -1);
             }
         }
-        surface.damage_buffer(0, 0, l as i32, a as i32);
+        surface.damage_buffer(0, y0 as i32, l as i32, (y1 - y0) as i32);
         if buffer.attach_to(surface).is_ok() {
             self.window.commit();
         }

@@ -1,0 +1,107 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Teste automático: mede o boot e a sessão parada, tira prints e manda tudo
+# pela porta serial (o runner lê e monta o relatório). No fim, desliga.
+# Segunda porta serial: só o teste escreve nela (a primeira é o console).
+S=/dev/ttyS1
+diga() { echo "$*" > $S; }
+mandar() {
+  [ -f "$2" ] || return 0
+  diga "==ARARINHA:ARQUIVO $1=="
+  base64 -w 76 "$2" > $S
+  diga "==ARARINHA:FIM-ARQUIVO=="
+}
+acabar() {
+  journalctl -b --no-pager -p warning > /tmp/avisos.txt 2>&1
+  mandar avisos-do-journal.txt /tmp/avisos.txt
+  diga "==ARARINHA:ACABOU=="
+  sync
+  systemctl poweroff
+  exit 0
+}
+diga "==ARARINHA:INICIO=="
+u=teste
+uid=$(id -u $u) || acabar
+rt=/run/user/$uid
+
+# Espera a sessão gráfica (até 4 minutos: sem KVM tudo é lento).
+s=
+for _ in $(seq 1 480); do
+  s=$(ls "$rt" 2>/dev/null | grep -E '^wayland-[0-9]+$' | head -1)
+  [ -n "$s" ] && break
+  sleep 0.5
+done
+if [ -z "$s" ]; then
+  diga "==ARARINHA:ERRO a sessão não abriu=="
+  cat /var/log/ninho.log "$rt/plumagem.log" > /tmp/sessao.txt 2>/dev/null
+  mandar sessao.txt /tmp/sessao.txt
+  acabar
+fi
+# Deixa a sessão assentar e fecha a pergunta do instalador (modo pendrive).
+sleep 20
+pkill -f "instalador --perguntar" 2>/dev/null
+
+systemd-analyze time > /tmp/boot-tempo.txt 2>&1
+systemd-analyze blame > /tmp/boot-blame.txt 2>&1
+systemd-analyze critical-chain > /tmp/boot-cadeia.txt 2>&1
+mandar boot-tempo.txt /tmp/boot-tempo.txt
+mandar boot-blame.txt /tmp/boot-blame.txt
+mandar boot-cadeia.txt /tmp/boot-cadeia.txt
+
+# Sessão parada por 60 s: CPU (do sistema e da Plumagem) e memória.
+plumagem=$(pgrep -u $u -x plumagem | head -1)
+cpu() { awk '/^cpu /{t=0; for(i=2;i<=NF;i++) t+=$i; print t, $5+$6}' /proc/stat; }
+proc() { [ -n "$1" ] && awk '{print $14+$15}' /proc/$1/stat 2>/dev/null || echo 0; }
+set -- $(cpu); t0=$1; i0=$2; p0=$(proc "$plumagem")
+sleep 60
+set -- $(cpu); t1=$1; i1=$2; p1=$(proc "$plumagem")
+n=$(nproc)
+{
+  echo "nucleos $n"
+  awk -v t=$((t1 - t0)) -v i=$((i1 - i0)) -v p=$((p1 - p0)) -v n=$n 'BEGIN {
+    printf "cpu_sistema_pct %.2f\n", (t - i) * 100 / (t ? t : 1);
+    printf "cpu_plumagem_pct_de_um_nucleo %.2f\n", p * 100 * n / (t ? t : 1);
+  }'
+  awk '/MemTotal/{print "mem_total_mb", int($2/1024)} /MemAvailable/{print "mem_disponivel_mb", int($2/1024)}' /proc/meminfo
+  [ -n "$plumagem" ] && awk '/VmRSS/{print "plumagem_rss_mb", int($2/1024)}' /proc/$plumagem/status
+  ps -u $u -o rss= | awk '{s+=$1} END {print "sessao_rss_mb", int(s/1024)}'
+  echo "processos_da_sessao $(ps -u $u --no-headers | wc -l)"
+} > /tmp/parado.txt
+mandar parado.txt /tmp/parado.txt
+ps -u $u -o pid,rss,pcpu,comm --sort=-rss > /tmp/processos.txt
+mandar processos.txt /tmp/processos.txt
+
+# Prints, pedidos à Plumagem (como na Ferramenta de Captura).
+pedir() {
+  rm -f "$rt/ararinha-captura.resultado"
+  printf '%s' "$1" > "$rt/ararinha-captura.pedido"
+  chown $u: "$rt/ararinha-captura.pedido"
+  for _ in $(seq 1 60); do
+    [ -s "$rt/ararinha-captura.resultado" ] && break
+    sleep 0.5
+  done
+  cat "$rt/ararinha-captura.resultado" 2>/dev/null
+  rm -f "$rt/ararinha-captura.resultado"
+}
+como() { runuser -u $u -- env XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=$s HOME=/home/$u LANG=pt_BR.UTF-8 "$@"; }
+mandar area-de-trabalho.png "$(pedir tela-teste)"
+pedir iniciar >/dev/null
+sleep 2
+mandar iniciar.png "$(pedir tela-teste)"
+pedir fechar-menu >/dev/null
+for app in explorador configuracoes tarefas; do
+  como $app >/dev/null 2>&1 &
+  sleep 8
+  mandar $app.png "$(pedir tela-teste)"
+  pkill -u $u -x $app 2>/dev/null
+  sleep 1
+done
+
+# Contadores da Plumagem e dos apps.
+sleep 6
+for f in "$rt"/plumagem-metricas.txt "$rt"/penas-metricas-*.txt; do
+  [ -f "$f" ] && mandar "$(basename "$f")" "$f"
+done
+cat "$rt/plumagem.log" > /tmp/plumagem.log 2>/dev/null
+mandar plumagem.log /tmp/plumagem.log
+acabar

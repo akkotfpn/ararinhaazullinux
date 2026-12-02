@@ -22,11 +22,11 @@ echo ararinha > /etc/hostname
   '''
 cat > /etc/os-release << "EOF"
 NAME="Ararinha Azul Linux"
-PRETTY_NAME="Ararinha Azul Linux 0.1 (Primeiro Pio)"
+PRETTY_NAME="Ararinha Azul Linux 0.2 (Utilizável)"
 ID=ararinha
-VERSION="0.1 (Primeiro Pio)"
-VERSION_ID=0.1
-VERSION_CODENAME=primeiro-pio
+VERSION="0.2 (Utilizável)"
+VERSION_ID=0.2
+VERSION_CODENAME=utilizavel
 ANSI_COLOR="0;38;2;43;123;196"
 HOME_URL="https://github.com/akkotfpn/ararinhaazullinux"
 LOGO=ararinha

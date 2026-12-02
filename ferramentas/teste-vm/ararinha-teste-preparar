@@ -1,0 +1,17 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Teste automático (só na VM de teste, com a credencial ararinha.teste):
+# cria a conta "teste", liga as métricas e pede ao Ninho para entrar nela.
+set -e
+mkdir -p /run/ararinha /var/lib/ararinha
+chmod 755 /run/ararinha
+touch /run/ararinha/metricas /var/lib/ararinha/primeiro-voo
+if ! id teste >/dev/null 2>&1; then
+  grupos=
+  for g in seat video audio input render wheel netdev; do
+    getent group "$g" >/dev/null && grupos="${grupos:+$grupos,}$g"
+  done
+  useradd -m -c "Teste" ${grupos:+-G "$grupos"} teste
+fi
+umask 077
+echo teste > /run/ararinha/teste-login

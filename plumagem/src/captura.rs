@@ -81,6 +81,7 @@ where
         .map_err(|e| format!("cópia: {e:?}"))?;
     let invertida = mapa.flipped();
     let mut px = renderer.map_texture(&mapa).map_err(|e| format!("leitura: {e:?}"))?.to_vec();
+    crate::metricas::contar(&crate::metricas::BYTES_LIDOS, px.len() as u64);
     if invertida {
         let linha = l as usize * 4;
         let n = a as usize;

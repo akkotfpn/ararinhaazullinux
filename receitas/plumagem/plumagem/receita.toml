@@ -269,9 +269,16 @@ cat > /usr/bin/ninho << 'FIM'
 export XDG_RUNTIME_DIR=/run/ninho XDG_SESSION_TYPE=wayland LIBSEAT_BACKEND=seatd
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 rm -f "$XDG_RUNTIME_DIR/escolha"
-plumagem --ninho 2>>/var/log/ninho.log
-u=$(cat "$XDG_RUNTIME_DIR/escolha" 2>/dev/null) || exit 1
-rm -f "$XDG_RUNTIME_DIR/escolha"
+# Teste automático (ararinha-teste-preparar, só com a credencial de teste
+# da VM): entra direto na conta de teste, uma vez.
+if [ -s /run/ararinha/teste-login ]; then
+  u=$(cat /run/ararinha/teste-login)
+  rm -f /run/ararinha/teste-login
+else
+  plumagem --ninho 2>>/var/log/ninho.log
+  u=$(cat "$XDG_RUNTIME_DIR/escolha" 2>/dev/null) || exit 1
+  rm -f "$XDG_RUNTIME_DIR/escolha"
+fi
 uid=$(id -u "$u") || exit 1
 dir=/run/user/$uid
 mkdir -p "$dir" && chown "$u:" "$dir" && chmod 700 "$dir"

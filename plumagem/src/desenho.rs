@@ -120,6 +120,7 @@ pub struct Tela {
 impl Tela {
     pub fn nova(largura: i32, altura: i32) -> Tela {
         let (l, a) = (largura.max(1), altura.max(1));
+        crate::metricas::contar(&crate::metricas::BUFFERS_REFEITOS, 1);
         Tela { largura: l, altura: a, px: vec![0; (l * a * 4) as usize] }
     }
 

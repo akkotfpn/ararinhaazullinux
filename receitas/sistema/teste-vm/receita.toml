@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Teste automático na VM (workflow "Testar imagem"). Os dois serviços só
+# rodam se a VM receber a credencial ararinha.teste (SMBIOS, pelo QEMU) ou
+# "ararinha.teste" na linha do kernel; num computador de verdade nunca
+# disparam.
+
+[pacote]
+nome      = "teste-vm"
+versao    = "0.1"
+resumo    = "Teste automático do Ararinha na VM (boot, sessão parada e prints)"
+licenca   = "GPL-3.0-or-later"
+categoria = "sistema"
+tipo      = "toolchain"
+
+[dependencias]
+construcao = ["systemd", "plumagem"]
+
+[construcao]
+ambiente = "isolado"
+copiar = ["ferramentas/teste-vm"]
+passos = ["true"]
+instalar = [
+  '''
+install -vDm755 ../teste-vm/ararinha-teste-preparar /usr/libexec/ararinha-teste-preparar
+install -vDm755 ../teste-vm/ararinha-teste /usr/libexec/ararinha-teste
+cat > /usr/lib/systemd/system/ararinha-teste-preparar.service << 'FIM'
+[Unit]
+Description=Teste automático: conta de teste e métricas
+ConditionCredential=|ararinha.teste
+ConditionKernelCommandLine=|ararinha.teste
+Before=ninho.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ararinha-teste-preparar
+
+[Install]
+WantedBy=multi-user.target
+FIM
+cat > /usr/lib/systemd/system/ararinha-teste.service << 'FIM'
+[Unit]
+Description=Teste automático: medir e tirar prints
+ConditionCredential=|ararinha.teste
+ConditionKernelCommandLine=|ararinha.teste
+After=ninho.service ararinha-teste-preparar.service
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/ararinha-teste
+
+[Install]
+WantedBy=multi-user.target
+FIM
+systemctl enable ararinha-teste-preparar.service ararinha-teste.service
+''',
+]

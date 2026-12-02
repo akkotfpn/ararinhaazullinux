@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Teste automático da imagem numa VM (QEMU + OVMF) no runner próprio: boot,
+# sessão parada, prints e contadores. Roda depois de cada Construir que deu
+# certo ou manualmente. Nunca por pull_request.
+name: Testar imagem
+
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Construir"]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: ninhada-build
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  testar:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: [self-hosted, ninhada]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Rodar a VM de teste
+        run: |
+          if [[ ! -x /home/ninhada/saida/x86_64/raiz/usr/libexec/ararinha-teste ]]; then
+            echo "A imagem ainda não tem o teste automático (receita teste-vm): construa de novo." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          bash ferramentas/teste-vm/rodar.sh /home/ninhada/saida/imagens/ararinha-x86_64.qcow2 "$RUNNER_TEMP/teste"
+
+      - name: Relatório
+        if: always()
+        run: python3 ferramentas/teste-vm/relatorio.py "$RUNNER_TEMP/teste" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar prints e registros
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: teste-vm
+          path: ${{ runner.temp }}/teste
+          retention-days: 30

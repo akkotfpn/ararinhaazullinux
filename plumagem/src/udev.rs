@@ -212,6 +212,7 @@ impl Backend for UdevData {
 }
 
 pub fn run_udev() {
+    crate::metricas::iniciar();
     let mut event_loop = EventLoop::try_new().unwrap();
     let display = Display::new().unwrap();
     let mut display_handle = display.handle();
@@ -314,6 +315,8 @@ pub fn run_udev() {
     event_loop
         .handle()
         .insert_source(Timer::from_duration(std::time::Duration::from_millis(200)), |_, _, data| {
+            crate::metricas::contar(&crate::metricas::ACORDADAS, 1);
+            crate::metricas::gravar_se_hora();
             if data.ninho.is_some() {
                 data.processar_ninho();
             } else {
@@ -1635,6 +1638,7 @@ impl AnvilState<UdevData> {
             })
             .unwrap_or_default();
 
+        let inicio_quadro = std::time::Instant::now();
         let result = render_surface(
             surface,
             &mut renderer,
@@ -1689,6 +1693,7 @@ impl AnvilState<UdevData> {
         }
         let reschedule = match result {
             Ok((has_rendered, states)) => {
+                crate::metricas::quadro(inicio_quadro, has_rendered);
                 let dmabuf_feedback = surface.dmabuf_feedback.clone();
                 self.post_repaint(&output, frame_target, dmabuf_feedback, &states);
                 !has_rendered
