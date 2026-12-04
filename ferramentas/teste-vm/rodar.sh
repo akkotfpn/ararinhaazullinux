@@ -24,15 +24,20 @@ cp "${VARS:-/dev/null}" "$D/vars.fd" 2>/dev/null || truncate -s 4M "$D/vars.fd"
 qemu-img create -q -f qcow2 -F qcow2 -b "$IMG" "$D/disco.qcow2" 20G
 
 if [[ -w /dev/kvm ]]; then
-  ACEL=kvm; CPU=(-cpu host)
+  ACEL=kvm; CPU=(-cpu host); LIMITE=1800
 else
-  ACEL=tcg; CPU=(-cpu max)
+  ACEL=tcg; CPU=(-cpu max); LIMITE=3600
+  echo "::warning::Sem KVM: a VM de teste vai ser emulada (bem lenta)."
+  echo "  /dev/kvm: $(ls -l /dev/kvm 2>&1)"
+  echo "  usuário: $(id)"
+  echo "  CPU com virtualização (vmx/svm): $(grep -cE 'vmx|svm' /proc/cpuinfo) núcleo(s)"
+  echo "  Para ligar: no Proxmox, CPU da VM ninhada-build = host; no runner, usuário no grupo kvm."
 fi
 echo "$ACEL" > "$D/acelerador.txt"
 echo "== Subindo a VM ($ACEL)"
 inicio=$(date +%s)
 set +e
-timeout 1800 qemu-system-x86_64 \
+timeout "$LIMITE" qemu-system-x86_64 \
   -machine q35,accel=$ACEL "${CPU[@]}" -m 4096 -smp 4 \
   -drive if=pflash,format=raw,readonly=on,file="$CODE" \
   -drive if=pflash,format=raw,file="$D/vars.fd" \
@@ -49,4 +54,10 @@ set -e
 echo "$(( $(date +%s) - inicio ))" > "$D/duracao-s.txt"
 echo "== VM terminou (código $codigo) em $(cat "$D/duracao-s.txt") s"
 rm -f "$D/disco.qcow2" "$D/vars.fd"
-grep -q "==ARARINHA:ACABOU==" "$D/teste.log" 2>/dev/null || { echo "O teste não terminou." >&2; exit 1; }
+if ! grep -q "==ARARINHA:ACABOU==" "$D/teste.log" 2>/dev/null; then
+  echo "O teste não terminou. Fim do console:" >&2
+  tail -n 80 "$D/console.log" 2>/dev/null | sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' >&2
+  echo "--- marcas do teste:" >&2
+  grep "==ARARINHA" "$D/teste.log" 2>/dev/null | grep -v "ARQUIVO\|FIM-ARQUIVO" >&2 || echo "(nenhuma)" >&2
+  exit 1
+fi
