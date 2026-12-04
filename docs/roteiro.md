@@ -155,6 +155,16 @@ Imagem: ~630 MB (qcow2). Boot até a tela de entrada: ~3,4 s.
 - [em teste] systemd-networkd-wait-online desligado (não segura o boot sem rede)
 - [a fazer] Medir o boot (systemd-analyze blame) na imagem nova e cortar o que atrasa
 
+### Medir e otimizar (02-04/12)
+- [em andamento] Teste automático na VM (workflow "Testar imagem", receita teste-vm): falta KVM no runner (emulado não termina a tempo)
+- [feito] Contadores de desempenho opcionais na Plumagem e na Penas (/run/ararinha/metricas)
+- [em teste] Penas envia só as linhas que mudaram (damage parcial) e não envia quadro igual
+- [em teste] Plumagem: configuração em cache (1,8 µs → 70 ns por consulta) e pedidos pelo plumagem-ctl (timer da sessão: 5 → 0,5 acordadas/s)
+- [medido, sem mudança] Chaves de cache com format!: 0,3 µs contra 0,13 µs com hash; ganho desprezível por quadro
+- [em teste] Explorador: "Substituir / Pular / Manter os dois", velocidade e tempo restante na cópia
+- [em teste] Configurações › Som: wpctl fora da janela
+- [feito] penas::componentes::botao_icone e dica
+
 ### Qualidade
 - [a fazer] Medir o consumo da Plumagem parada
 - [a fazer] Testes automáticos com prints numa VM no CI
